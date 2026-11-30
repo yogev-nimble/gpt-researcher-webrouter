@@ -4,11 +4,13 @@ A [GPT Researcher](https://github.com/assafelovic/gpt-researcher) retriever plug
 for [WebRouter](https://github.com/Nimbleway/webrouter), an open-source library
 that puts one search interface in front of many web search providers.
 
-It works with no API key: with none set, searches go to the free keyless tiers
-WebRouter supports, which are third-party services that receive your queries.
-Every provider key you add (Tavily, Exa, Brave, Perplexity, Linkup and others)
-gives WebRouter more providers to route to and fall back on, without changing
-anything in GPT Researcher.
+Version 0.1.1 defaults to keyless search.
+It requires WebRouter 0.17 or later and passes `use_environment=False`, so ordinary
+provider variables such as `EXA_API_KEY` and `TAVILY_API_KEY` are ignored. Keyless
+backends are third-party services that receive your queries.
+
+Version 0.1.0 discovers provider credentials from the process environment.
+The isolated behavior below applies to 0.1.1 and later.
 
 ## Install
 
@@ -26,8 +28,18 @@ change to GPT Researcher is needed. Combine it with a built-in retriever, e.g.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `WEBROUTER_PROVIDER` | unset (`auto`) | Pin one provider, e.g. `tavily` or `exa`; a pinned provider has no fallback. Unset, WebRouter tries every provider it holds a key for, then the keyless ones, and falls back on an error or an empty result. |
-| Provider keys | none | Read from the environment, e.g. `TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`. WebRouter's [`.env.example`](https://github.com/Nimbleway/webrouter/blob/main/.env.example) lists every variable. |
+| `WEBROUTER_PROVIDER` | unset (`auto`) | Pin one provider, e.g. `exa` or `you-mcp`; a pinned provider has no fallback. Unset, only keyless backends are eligible. |
+| `WEBROUTER_API_KEY` | unset | Explicitly opt in to the selected provider using this plugin-specific key. Requires a specific `WEBROUTER_PROVIDER` (not `auto`). Other provider environment keys are never imported. |
+
+For credentialed search, set `WEBROUTER_PROVIDER=exa` and supply your Exa key as
+`WEBROUTER_API_KEY` through your deployment's secret configuration. Only that
+provider receives the key, via `provider_config`. This is an operator-wide
+setting, not a per-user secret store. Without this explicit configuration,
+search remains keyless; pinning a keyed provider without its key fails rather
+than using server credentials.
+
+Upgrading from 0.1.0: ambient provider keys no longer enable paid backends.
+Operators who want one must configure the two plugin-specific settings above.
 
 ## Behaviour
 
@@ -54,7 +66,8 @@ ruff check . && ruff format --check .
 pytest
 ```
 
-The tests replace WebRouter with a fake, so they run offline with no keys. With
+Offline tests cover result shaping with a fake and credential isolation against
+the released WebRouter library using synthetic keys and intercepted HTTP. With
 `gpt-researcher` installed, one more test checks that GPT Researcher loads the
 plugin by name.
 

@@ -27,6 +27,9 @@ class FakeRouter:
     error: Exception | None = None
     results: list[SearchResult] = RESULTS
 
+    def __init__(self, **kwargs: Any) -> None:
+        pass
+
     def __enter__(self) -> FakeRouter:
         return self
 
@@ -52,6 +55,7 @@ def fake_router(monkeypatch: pytest.MonkeyPatch) -> type[FakeRouter]:
     FakeRouter.results = RESULTS
     monkeypatch.setattr(plugin, "WebRouter", FakeRouter)
     monkeypatch.delenv("WEBROUTER_PROVIDER", raising=False)
+    monkeypatch.delenv("WEBROUTER_API_KEY", raising=False)
     return FakeRouter
 
 
@@ -147,3 +151,12 @@ def test_search_from_worker_threads() -> None:
         return await asyncio.gather(*calls)
 
     assert [len(results) for results in asyncio.run(planning_path())] == [3, 3, 3, 3]
+
+
+def test_configured_key_is_redacted_from_failures(fake_router, monkeypatch, caplog):
+    monkeypatch.setenv("WEBROUTER_PROVIDER", "exa")
+    monkeypatch.setenv("WEBROUTER_API_KEY", "synthetic-explicit-exa")
+    fake_router.error = RuntimeError("upstream echoed synthetic-explicit-exa")
+    assert WebRouterSearch("q").search() == []
+    assert "[redacted]" in caplog.text
+    assert "synthetic-explicit-exa" not in caplog.text

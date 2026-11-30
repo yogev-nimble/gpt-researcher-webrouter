@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "gpt-researcher-webrouter"
-version = "0.1.0"
+version = "0.1.1"
 description = "GPT Researcher retriever plugin for WebRouter: keyless web search, routed across providers."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -22,7 +22,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "webrouter[search]>=0.16,<1",
+  "webrouter>=0.17,<1",
 ]
 
 [project.optional-dependencies]

@@ -1,8 +1,8 @@
 """GPT Researcher retriever plugin for WebRouter (https://docs.webrouter.net).
 
 Install it next to GPT Researcher and set ``RETRIEVER=webrouter``. No API key is needed:
-WebRouter searches keylessly, and uses every provider key it finds in the environment
-(``TAVILY_API_KEY``, ``EXA_API_KEY``, ``BRAVE_API_KEY``, ...) to route and fall back.
+WebRouter searches keylessly and ignores ambient provider credentials. To use a paid
+provider, explicitly set both ``WEBROUTER_PROVIDER`` and ``WEBROUTER_API_KEY``.
 Set ``WEBROUTER_PROVIDER`` to pin one provider. The results are links that GPT Researcher
 scrapes, so ``requires_scraping`` is True.
 """
@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover - GPT Researcher is always present at ru
     BaseRetriever = object  # type: ignore[misc,assignment]
 
 __all__ = ["WebRouterSearch"]
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ def _off_loop[T](call: Callable[[], T]) -> T:
 class WebRouterSearch(BaseRetriever):  # type: ignore[misc]
     """Search the web through WebRouter for GPT Researcher.
 
-    Reads ``WEBROUTER_PROVIDER`` (optional) and any provider keys WebRouter supports.
+    Reads only plugin-specific ``WEBROUTER_PROVIDER`` and ``WEBROUTER_API_KEY`` settings.
     """
 
     requires_scraping = True
@@ -60,6 +60,7 @@ class WebRouterSearch(BaseRetriever):  # type: ignore[misc]
         self.query = query
         self.query_domains = [d.strip() for d in (query_domains or []) if isinstance(d, str) and d.strip()]
         self.provider = (os.environ.get("WEBROUTER_PROVIDER") or "").strip() or None
+        self._api_key = (os.environ.get("WEBROUTER_API_KEY") or "").strip() or None
 
     def search(self, max_results: int = 7) -> list[dict[str, Any]]:
         """Return up to ``max_results`` results as ``{"href", "body", "title"}`` dicts, or ``[]`` on any error."""
@@ -68,10 +69,10 @@ class WebRouterSearch(BaseRetriever):  # type: ignore[misc]
         try:
             response = _off_loop(lambda: self._search(max_results))
         except ConfigurationError as exc:  # e.g. a mistyped WEBROUTER_PROVIDER: not a transient failure
-            logger.error("WebRouter is misconfigured: %s", exc)
+            logger.error("WebRouter is misconfigured: %s", self._safe_error(exc))
             return []
         except Exception as exc:  # one failing provider must not stop a research run
-            logger.warning("WebRouter search failed: %s: %s", type(exc).__name__, exc)
+            logger.warning("WebRouter search failed: %s: %s", type(exc).__name__, self._safe_error(exc))
             return []
         results = []
         for result in response.results:
@@ -83,8 +84,15 @@ class WebRouterSearch(BaseRetriever):  # type: ignore[misc]
                 break
         return results
 
+    def _safe_error(self, exc: Exception) -> str:
+        message = str(exc)
+        return message.replace(self._api_key, "[redacted]") if self._api_key else message
+
     def _search(self, max_results: int) -> SearchResponse:
-        with WebRouter() as router:
+        if self._api_key and (not self.provider or self.provider == "auto"):
+            raise ConfigurationError("WEBROUTER_API_KEY requires a specific WEBROUTER_PROVIDER")
+        provider_config = {self.provider: {"api_key": self._api_key}} if self._api_key else {}
+        with WebRouter(use_environment=False, provider_config=provider_config) as router:
             return router.search(
                 self.query,
                 provider=self.provider,
